@@ -17,7 +17,7 @@ solar_power = alpha * sun_heat * normal_area
 
 # At steady state, heat expelled = heat absorbed + heat generated internally
 heat_expelled = internal_power + solar_power
-
+print(area)
 print(f"Internal Heat: {internal_power.to(ur.W):.1f}")
 print(f"Solar Heat Absorbed: {solar_power.to(ur.W):.1f}")
 print(f"Heat Expelled: {heat_expelled.to(ur.W):.1f}")
