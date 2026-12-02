@@ -90,9 +90,47 @@ The optimizer must minimize $m$, the total mass of the armor by perturbing $v$ a
 
 Though it is common to use $\text{mm}$ and $\text{m}$ together in this field, everything in my work will be normalized to just $\text{m}$, with `ref` values passed into the solver to help it scale the values better.
 
-## Formulation
+Please see **Appendix - Formulation** for a walk through of my formulation, which is the meat of this project, and **Appendix - Code** for my implementation of the system in OpenMDAO.
 
-### Mesh Grid
+## Results
+
+The result of the optimization is displayed as a 3D plot of a mesh made of triangles. The depth in the $z$ axis for all vertices is displayed vertically, but in reality, the top surface of the mesh faces forwards, towards the shooting opponent.
+
+Every triangle is colored in from green to red, representing $0\text{mm}$ of armor to $t_\text{effective}$, respectively. The more angled a triangle of armor is, generally speaking, it will be thinner, making it more yellow.
+
+### Baseline Design
+
+Initially, the optimizer is given a mesh with all depths at $1\text {m}$ and all thicknesses at $t_i = t_\text{effective}$. This is technically a feasible design since all triangles, normal to the $z$ axis, are effectively $t_\text{effective} \cos 0 = t_\text{effective}$ thick, but we can do _a lot better_.
+
+The mass here is $11697 \text{kg}$, or $11.7\text{t}$, for just the frontal armor of the hull! For perspective, the mass of the M1 Abrams MBT in _total_ is $66.8\text{t}$. Even for a tank with more of a comparable era and design like the B.U.G.I had a total mass of $29.2\text{t}$.
+
+![](https://i.imgur.com/HoAQvKQ.png)
+
+### Optimized Design
+
+Running the script, generates a very rounded design. However, the smoothness has nothing to do with the convexity constraint as that just stops it from being concave. The smoothness arrives from the need of the triangles to share a low variance of normal vectors across neighbors to reduce mass:
+
+![](https://i.imgur.com/nQxYTCP.png)
+
+A top view reveals the natural symmetry the optimizer found:
+
+![](https://i.imgur.com/OJC9cqW.png)
+
+We've brought down the mass to $m = 5652 \text{kg}$, or $5.7\text{t}$. Compare that to the composite material based frontal armor mass of the M1 Abrams MBT, sitting at $2.6\text{t}$.
+
+## Discussion
+
+Expectedly, the optimizer has very aggressively minimized the vertex depths of all wall segments down to $0\text{m}$. That's a $51.68\%$ improvement!
+
+However, this is no reason to celebrate such a high number as the initial design was purely created as a basis for the optimizer. No intuition based design was utilized to create a compliant and _good_ initial design.
+
+## Summary
+
+## Appendix
+
+### Formulation
+
+#### Mesh Grid
 
 The plate of armor will be split into quads across a $N \times M$ grid, spaced apart by $\Delta$, split into triangles, all formed by vertices that can be perturbed in just the $z$ axis, normal to the screen. The total width and height of the plate of armor will be $w$ and $h$ respectively.
 
@@ -112,13 +150,13 @@ $$
 
 Each pair of triangles will be stored as 2 components of each element of a $N \times M$ matrix. So, really, it's a $N \times M \times 2$ tensor. In my experience, flattening this out made my code unnecessarily complex.
 
-### Vertex Depths
+#### Vertex Depths
 
 Every vertex of the mesh is a controllable node. However, the axis of perturbation will be limited to just the $z$ axis while the $x$ and $y$ components of the vertices are determined by the resolution of the mesh, aligned to a uniform grid.
 
 ![](https://i.imgur.com/lKGBVUQ.png)
 
-### Armor Mass
+#### Armor Mass
 
 For every triangle, a thickness will be computable. An increase in thickness improves the effectiveness of the armor, but at the expense of increasing the mass. The mass is given by a product of the area of the triangle and its thickness, giving us the volume, which is then multiplied to the density:
 
@@ -130,7 +168,7 @@ Computing $A_i$ for a triangle will be discussed later.
 
 ![](https://i.imgur.com/mIjqAld.png)
 
-### Wall Mass
+#### Wall Mass
 
 To discourage the optimizer from infinitely expanding the armor forwards, away from the tank as it wrestles with optimization, the total mass will also include the mass of the walls.
 
@@ -142,7 +180,7 @@ $$
 
 ![](https://i.imgur.com/SdHspWx.png)
 
-### Total Mass
+#### Total Mass
 
 The total mass is the sum of every triangle and trapezoid from the frontal armor and the side walls respectively:
 
@@ -150,7 +188,7 @@ $$
 m = \sum m_i + \sum m_j
 $$
 
-### Effective Thickness
+#### Effective Thickness
 
 The thickness of every plate of armor does not paint the full picture. The angle the plate lies with respect to the oncoming shell changes the "effective" thickness observed by the shell. In other words, the effective thickness of a plate of armor grows when it is angled. Mass can be saved by angling a plate of armor and reducing its nominal thickness to achieve the same effective thickness at a lower mass deficit:
 
@@ -215,7 +253,7 @@ $$
 
 $A_i$ as shown here can be used up above for the masses, as discussed previously.
 
-### Concavity
+#### Concavity
 
 Usually, armor performs best if it is convex as a concave plate of armor would "trap" the shell, causing further damage even after a ricochet.
 
@@ -263,7 +301,7 @@ $$
 \gamma = \sum_{i=1}^{N-1} \sum_{j=1}^{M-1} \left[ \max(d_{xx,i,j}, 0) + \max(d_{yy,i,j}, 0) \right]
 $$
 
-## Code
+### Code
 
 I split up my code across many files to ensure ease of understanding. Starting with `__main__.py`, it handles the OpenMDAO optimization:
 
@@ -525,37 +563,3 @@ def plot_mesh(v, t, show_walls=True, z_exaggeration=1.0, v_decimals=4, t_decimal
     )
     plt.show()
 ```
-
-## Results
-
-The result of the optimization is displayed as a 3D plot of a mesh made of triangles. The depth in the $z$ axis for all vertices is displayed vertically, but in reality, the top surface of the mesh faces forwards, towards the shooting opponent.
-
-Every triangle is colored in from green to red, representing $0\text{mm}$ of armor to $t_\text{effective}$, respectively. The more angled a triangle of armor is, generally speaking, it will be thinner, making it more yellow.
-
-### Baseline Design
-
-Initially, the optimizer is given a mesh with all depths at $1\text {m}$ and all thicknesses at $t_i = t_\text{effective}$. This is technically a feasible design since all triangles, normal to the $z$ axis, are effectively $t_\text{effective} \cos 0 = t_\text{effective}$ thick, but we can do _a lot better_.
-
-The mass here is $11697 \text{kg}$, or $11.7\text{t}$, for just the frontal armor of the hull! For perspective, the mass of the M1 Abrams MBT in _total_ is $66.8\text{t}$. Even for a tank with more of a comparable era and design like the B.U.G.I had a total mass of $29.2\text{t}$.
-
-![](https://i.imgur.com/HoAQvKQ.png)
-
-### Optimized Design
-
-Running the script, generates a very rounded design. However, the smoothness has nothing to do with the convexity constraint as that just stops it from being concave. The smoothness arrives from the need of the triangles to share a low variance of normal vectors across neighbors to reduce mass:
-
-![](https://i.imgur.com/nQxYTCP.png)
-
-A top view reveals the natural symmetry the optimizer found:
-
-![](https://i.imgur.com/OJC9cqW.png)
-
-We've brought down the mass to $m = 5652 \text{kg}$, or $5.7\text{t}$. Compare that to the composite material based frontal armor mass of the M1 Abrams MBT, sitting at $2.6\text{t}$.
-
-## Discussion
-
-Expectedly, the optimizer has very aggressively minimized the vertex depths of all wall segments down to $0\text{m}$. That's a $51.68\%$ improvement!
-
-However, this is no reason to celebrate such a high number as the initial design was purely created as a basis for the optimizer. No intuition based design was utilized to create a compliant and _good_ initial design.
-
-## Summary
