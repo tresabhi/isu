@@ -1,5 +1,7 @@
 # AERE 463 Individual Project: Optimizing Frontal Tank Armor
 
+Please note that this report is less than 10 pages long but the Appendix makes it longer. The meat of this problem was the formulation, not the scripting. I highly encourage reading the Appendix: Formulation.
+
 ## Introduction
 
 Much like how we perform CFD analysis on wings as a whole in an attempt to optimize a certain objective function, given the constraints stemming from all aspects and disciplines of engineering, tanks find themselves in a similar need of optimization for their armor.
@@ -14,9 +16,57 @@ In the process, I have come up with a unique set of novel formulations that I do
 
 ## Literature Review
 
-TODO
+This project sits at the intersection of three bodies of work: the empirical study of armor penetration, the practice of armored vehicle design, and numerical design optimization.
 
-> A “Literature Review” section of any relevant studies done in the past.
+### Empirical Penetration and the Cosine Law
+
+Before numerical solvers existed, armor was designed around empirical penetration formulas fitted to firing trials. The de Marre formula of the late 19th century, developed for naval armor, relates the plate thickness a projectile can defeat to its mass, diameter and striking velocity through fitted exponents, and variants of it were used well into the World Wars. Backman and Goldsmith [1] give a thorough survey of these early formulas and of the penetration mechanics behind them, and Zukas et al. [2] and Ben-Dor, Dubinsky and Elperin [3] cover the analytical models that later replaced them.
+
+Common to nearly all of these models is the treatment of obliquity. A plate of nominal thickness $t$ inclined at $\theta$ from the line of fire presents a line-of-sight thickness of $t / \cos \theta$. This is the exact relationship I use for $t'$. Ogorkiewicz [4, 5] describes how this observation drove the shift to sloped glacis plates during the Second World War, most famously on the T-34 and Panther, because sloping lets a designer hit a protection target at a lower mass. My optimizer independently rediscovers that trade-off.
+
+The literature is also clear that the cosine law is only a first-order model. Lanz and Odermatt [6], fitting data for long-rod kinetic energy penetrators, found that the benefit of obliquity scales closer to $(\cos \theta)^{-m}$ with $m < 1$. In other words, real angled armor gives less than the pure line-of-sight thickness for modern projectiles. Older, blunter projectiles tend to "normalize" (turn towards the plate normal) at low obliquity, and every projectile risks ricochet at high obliquity, which Tate [7] estimated for long rods. Hazell [8] gives a modern overview of these effects. I keep the pure cosine law because it is in the spirit of the early empirical era this project emulates, and because it is smooth and cheap to differentiate. The cost is that my effective thickness is probably optimistic at steep angles, which is one more reason to treat my result as a starting point for a higher-fidelity solver rather than a final design.
+
+### Shell Traps and Convexity
+
+The danger of concave geometry is well documented in armored vehicle history. The rounded lower edge of the early Panther gun mantlet could deflect shells downward into the thin hull roof, a "shot trap" that led to a redesigned chin on later production models [4]. This is the behavior my concavity term $\gamma$ is meant to prevent. Because my model has no ricochet physics, the solver cannot discover this on its own, and a geometric constraint is the simplest way to encode the designer's knowledge.
+
+### Structural and Shape Optimization
+
+Numerical structural optimization took off with the homogenization method of Bendsøe and Kikuchi [9], which is the basis of modern topology optimization [10]. Those methods decide where material should exist in a fixed volume. My problem is closer to shape and sizing optimization. The vertex depths $v$ define the shape of the surface and the per-triangle thicknesses $t$ size each element. This is similar to how aerodynamic shape optimization parameterizes a surface with a set of control points and lets a gradient-based optimizer move them [11]. Treating each mesh vertex as a design variable is the most direct form of that parameterization. It is only practical here because my mesh is small and my analysis is cheap.
+
+Topology optimization has also been applied to armor and blast protection, but those studies use finite element or hydrocode simulations inside the loop, which costs orders of magnitude more compute per evaluation. Ben-Dor, Dubinsky and Elperin [3, 12] review analytical models used to optimize shield thickness and layering and show that cheap analytical models can still give useful optima. My project takes the same view: a crude but fast model to get a good initial design.
+
+### Discretization and Geometry
+
+The triangle normals, areas and angles in my formulation come straight from standard computer graphics practice, where a counter-clockwise winding order and the cross product of two edges give a face normal whose magnitude is twice the triangle's area [13]. The concavity measure uses the standard second-order central difference for the second derivative on a uniform grid [14], the same stencil found in the discrete Laplacian. Clipping it with $\max(\cdot, 0)$ is the hinge used by penalty and ReLU-style formulations, so that only concave curvature is penalized.
+
+### Optimization Framework
+
+The model is built in OpenMDAO [15], and solved with SLSQP [16] through SciPy. SLSQP is a sequential quadratic programming method that handles the inequality constraints on $t'$, $v$ and $\gamma$ directly. The general approach of scaling design variables and constraints with reference values, and the trade-offs of finite-difference derivatives, follow Martins and Ning [17].
+
+### Gap Addressed by This Project
+
+Taken together, the literature offers either cheap empirical rules applied by hand, or expensive high-fidelity simulations inside an optimizer. I did not find work that wraps the classical line-of-sight model in a gradient-based optimizer over a free-form mesh. That combination is cheap enough to run in seconds and expressive enough to produce a feasible, curved, convex shape, which a higher-fidelity solver could then refine.
+
+### References
+
+1. M. E. Backman and W. Goldsmith, "The mechanics of penetration of projectiles into targets," _International Journal of Engineering Science_, vol. 16, no. 1, pp. 1–99, 1978.
+2. J. A. Zukas, T. Nicholas, H. F. Swift, L. B. Greszczuk and D. R. Curran, _Impact Dynamics_. New York: Wiley, 1982.
+3. G. Ben-Dor, A. Dubinsky and T. Elperin, "Ballistic impact: Recent advances in analytical modeling of plate penetration dynamics—A review," _Applied Mechanics Reviews_, vol. 58, no. 6, pp. 355–371, 2005.
+4. R. M. Ogorkiewicz, _Technology of Tanks_. Coulsdon: Jane's Information Group, 1991.
+5. R. M. Ogorkiewicz, _Design and Development of Fighting Vehicles_. London: Macdonald, 1968.
+6. W. Lanz and W. Odermatt, "Penetration limits of conventional large caliber anti tank guns/kinetic energy projectiles," in _Proc. 13th International Symposium on Ballistics_, Stockholm, 1992.
+7. A. Tate, "A simple estimate of the minimum target obliquity required for the ricochet of a high speed long rod projectile," _Journal of Physics D: Applied Physics_, vol. 12, no. 11, pp. 1825–1829, 1979.
+8. P. J. Hazell, _Armour: Materials, Theory, and Design_. Boca Raton: CRC Press, 2016.
+9. M. P. Bendsøe and N. Kikuchi, "Generating optimal topologies in structural design using a homogenization method," _Computer Methods in Applied Mechanics and Engineering_, vol. 71, no. 2, pp. 197–224, 1988.
+10. M. P. Bendsøe and O. Sigmund, _Topology Optimization: Theory, Methods and Applications_. Berlin: Springer, 2003.
+11. G. K. W. Kenway, G. J. Kennedy and J. R. R. A. Martins, "A CAD-free approach to high-fidelity aerostructural optimization," in _Proc. 13th AIAA/ISSMO Multidisciplinary Analysis and Optimization Conference_, Fort Worth, TX, 2010, AIAA 2010-9231.
+12. G. Ben-Dor, A. Dubinsky and T. Elperin, _Applied High-Speed Plate Penetration Dynamics_. Dordrecht: Springer, 2006.
+13. P. Shirley and S. Marschner, _Fundamentals of Computer Graphics_, 3rd ed. Natick: A K Peters, 2009.
+14. R. J. LeVeque, _Finite Difference Methods for Ordinary and Partial Differential Equations_. Philadelphia: SIAM, 2007.
+15. J. S. Gray, J. T. Hwang, J. R. R. A. Martins, K. T. Moore and B. A. Naylor, "OpenMDAO: An open-source framework for multidisciplinary design, analysis, and optimization," _Structural and Multidisciplinary Optimization_, vol. 59, pp. 1075–1104, 2019.
+16. D. Kraft, "A software package for sequential quadratic programming," DFVLR-FB 88-28, Institut für Dynamik der Flugsysteme, Oberpfaffenhofen, 1988.
+17. J. R. R. A. Martins and A. Ning, _Engineering Design Optimization_. Cambridge: Cambridge University Press, 2021.
 
 ## Nomenclature
 
@@ -125,6 +175,14 @@ Expectedly, the optimizer has very aggressively minimized the vertex depths of a
 However, this is no reason to celebrate such a high number as the initial design was purely created as a basis for the optimizer. No intuition based design was utilized to create a compliant and _good_ initial design.
 
 ## Summary
+
+In this project, I optimized the frontal hull armor of a tank by modeling it as a mesh of triangles over an $N \times M$ grid. The vertex depths $v$ and per-triangle thicknesses $t$ were the design variables, and the total mass $m$ was the objective. Each triangle had to reach a line-of-sight thickness of at least $t_\text{effective} = 120\text{mm}$ using the classical $t / \cos \theta$ relation, and a concavity measure $\gamma$ kept the solver away from shell-trapping concave shapes. The whole model was built in OpenMDAO and solved with SLSQP.
+
+Starting from a flat plate with a mass of $11697\text{kg}$, the optimizer converged to a smooth, convex, symmetric design with a mass of $5652\text{kg}$, a $51.68\%$ reduction. The optimizer was never told to angle the armor or to make it symmetric. Both emerged from the formulation on their own.
+
+The model is deliberately simple. It ignores normalization, ricochet and overmatch, uses a single head-on threat direction, and treats the armor as homogeneous steel, so the result should not be read as a battle-ready design. Its value is that it produces a feasible, physically sensible shape in seconds from nothing more than early empirical armor theory. That shape could serve as the initial design for a higher-fidelity solver, such as one with a better obliquity model, multiple threat angles or composite materials, which would save compute compared to starting from a flat plate.
+
+<div style="page-break-after: always;"></div>
 
 ## Appendix
 
